@@ -121,6 +121,8 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
   const [analytics, setAnalytics] = useState<SalesAnalytics | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [selectedSaleForPrint, setSelectedSaleForPrint] = useState<Sale | null>(null);
 
   const [customerInfo, setCustomerInfo] = useState({
     name: '',
@@ -358,6 +360,164 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
     } else {
       alert('Medicine not found with this barcode!');
     }
+  };
+
+  // Fetch detailed sale for printing
+  const fetchSaleForPrint = async (saleId: string) => {
+    try {
+      const response = await fetch(`/api/sales/${saleId}`);
+      if (response.ok) {
+        const data = await response.json();
+        setSelectedSaleForPrint(data.sale);
+        setShowPrintModal(true);
+      } else {
+        alert('Failed to fetch sale details');
+      }
+    } catch (error) {
+      console.error('Error fetching sale:', error);
+      alert('Failed to fetch sale details');
+    }
+  };
+
+  // Print invoice
+  const printInvoice = () => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow || !selectedSaleForPrint) return;
+
+    const invoiceHTML = generateInvoiceHTML(selectedSaleForPrint);
+    printWindow.document.write(invoiceHTML);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+    printWindow.close();
+  };
+
+  // Generate invoice HTML
+  const generateInvoiceHTML = (sale: Sale) => {
+    const currentDate = new Date().toLocaleDateString();
+    const saleDate = new Date(sale.saleDate);
+    
+    return `
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Invoice - ${sale.saleNumber}</title>
+        <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body { font-family: Arial, sans-serif; font-size: 12px; color: #000; }
+            .invoice-container { width: 210mm; margin: 0 auto; padding: 10mm; }
+            .header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 10px; }
+            .pharmacy-name { font-size: 24px; font-weight: bold; margin-bottom: 5px; }
+            .pharmacy-details { font-size: 11px; margin-bottom: 3px; }
+            .invoice-title { font-size: 16px; font-weight: bold; margin-top: 10px; }
+            .invoice-info { display: flex; justify-content: space-between; margin: 15px 0; }
+            .customer-info { margin-bottom: 20px; }
+            .customer-info h3 { font-size: 14px; margin-bottom: 8px; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
+            .table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+            .table th, .table td { border: 1px solid #000; padding: 6px 4px; text-align: left; font-size: 10px; }
+            .table th { background-color: #f0f0f0; font-weight: bold; text-align: center; }
+            .table .text-right { text-align: right; }
+            .table .text-center { text-align: center; }
+            .totals { margin-top: 15px; }
+            .totals table { width: 50%; margin-left: auto; }
+            .totals td { border: none; padding: 3px 8px; font-size: 11px; }
+            .total-row { font-weight: bold; font-size: 12px; border-top: 2px solid #000; }
+            .footer { margin-top: 20px; text-align: center; font-size: 10px; }
+            .footer-note { margin-top: 15px; font-size: 9px; color: #666; }
+            @media print {
+                .invoice-container { margin: 0; padding: 5mm; }
+                body { -webkit-print-color-adjust: exact; }
+            }
+        </style>
+    </head>
+    <body>
+        <div class="invoice-container">
+            <!-- Header -->
+            <div class="header">
+                <div class="pharmacy-name">KHALID MEDICAL STORE</div>
+                <div class="pharmacy-details">KHURIAN WALA</div>
+                <div class="pharmacy-details">Phone: 0321-9664258 | Email: khalidmedical@example.com</div>
+                <div class="invoice-title">INVOICE ESTIMATION FORMAT</div>
+            </div>
+
+            <!-- Invoice Info -->
+            <div class="invoice-info">
+                <div>
+                    <strong>EST NO:</strong> ${sale.saleNumber}<br>
+                    <strong>DATE:</strong> ${saleDate.toLocaleDateString()} ${saleDate.toLocaleTimeString()}<br>
+                    <strong>PAGE:</strong> 1 of 1
+                </div>
+                <div>
+                    <strong>Customer:</strong> ${sale.customer?.name || 'Walk-in Customer'}<br>
+                    <strong>Phone:</strong> ${sale.customer?.phone || 'N/A'}<br>
+                    <strong>Payment:</strong> ${sale.paymentMethod}
+                </div>
+            </div>
+
+            <!-- Items Table -->
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th style="width: 8%;">QTY</th>
+                        <th style="width: 35%;">PRODUCTS</th>
+                        <th style="width: 15%;">PACKING BATCH#</th>
+                        <th style="width: 10%;">RATE</th>
+                        <th style="width: 8%;">Disc%</th>
+                        <th style="width: 10%;">Discount</th>
+                        <th style="width: 14%;">NET AMOUNT</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${sale.saleItems.map(item => `
+                        <tr>
+                            <td class="text-center">${item.quantity}</td>
+                            <td>${item.medicine.name}${item.medicine.brand ? ' - ' + item.medicine.brand : ''}</td>
+                            <td class="text-center">${item.medicine.unitType || 'PCS'}</td>
+                            <td class="text-right">₹${item.unitPrice.toFixed(2)}</td>
+                            <td class="text-center">${((item.unitPrice - (item.totalPrice / item.quantity)) / item.unitPrice * 100).toFixed(1)}%</td>
+                            <td class="text-right">₹${((item.unitPrice * item.quantity) - item.totalPrice).toFixed(2)}</td>
+                            <td class="text-right">₹${item.totalPrice.toFixed(2)}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+
+            <!-- Totals -->
+            <div class="totals">
+                <table>
+                    <tr>
+                        <td>Subtotal:</td>
+                        <td class="text-right">₹${sale.subtotal.toFixed(2)}</td>
+                    </tr>
+                    ${sale.discountAmount > 0 ? `
+                    <tr>
+                        <td>Discount:</td>
+                        <td class="text-right">-₹${sale.discountAmount.toFixed(2)}</td>
+                    </tr>
+                    ` : ''}
+                    <tr>
+                        <td>Tax (18% GST):</td>
+                        <td class="text-right">₹${sale.taxAmount.toFixed(2)}</td>
+                    </tr>
+                    <tr class="total-row">
+                        <td><strong>NET TOTAL:</strong></td>
+                        <td class="text-right"><strong>₹${sale.totalAmount.toFixed(2)}</strong></td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Footer -->
+            <div class="footer">
+                <div>Thank you for your business!</div>
+                <div class="footer-note">
+                    This is a computer generated invoice. No signature required.<br>
+                    For any queries, please contact us at the above number.
+                </div>
+            </div>
+        </div>
+    </body>
+    </html>
+    `;
   };
 
   const tabs = userRole === 'admin' 
@@ -837,10 +997,18 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
                             </td>
                             <td className="py-3 px-4">
                               <div className="flex justify-center gap-2">
-                                <button className="p-1 text-blue-600 hover:bg-blue-50 rounded">
+                                <button 
+                                  onClick={() => fetchSaleForPrint(sale.id)}
+                                  className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                                  title="View Invoice"
+                                >
                                   <Eye className="w-4 h-4" />
                                 </button>
-                                <button className="p-1 text-gray-600 hover:bg-gray-50 rounded">
+                                <button 
+                                  onClick={() => fetchSaleForPrint(sale.id)}
+                                  className="p-1 text-gray-600 hover:bg-gray-50 rounded"
+                                  title="Print Invoice"
+                                >
                                   <Printer className="w-4 h-4" />
                                 </button>
                               </div>
@@ -964,6 +1132,132 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
           )}
         </div>
       </div>
+
+      {/* Print Invoice Modal */}
+      {showPrintModal && selectedSaleForPrint && (
+        <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-xl font-bold text-gray-900">Invoice Preview</h2>
+                <div className="flex gap-3">
+                  <button
+                    onClick={printInvoice}
+                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowPrintModal(false);
+                      setSelectedSaleForPrint(null);
+                    }}
+                    className="text-gray-400 hover:text-gray-600"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* Invoice Preview */}
+              <div className="border rounded-lg p-6 bg-white" style={{ fontFamily: 'Arial, sans-serif' }}>
+                {/* Header */}
+                <div className="text-center mb-6 border-b-2 border-black pb-4">
+                  <div className="text-2xl font-bold mb-2">KHALID MEDICAL STORE</div>
+                  <div className="text-sm mb-1">KHURIAN WALA</div>
+                  <div className="text-sm mb-1">Phone: 0321-9664258 | Email: khalidmedical@example.com</div>
+                  <div className="text-lg font-bold mt-3">INVOICE ESTIMATION FORMAT</div>
+                </div>
+
+                {/* Invoice Info */}
+                <div className="flex justify-between mb-6">
+                  <div className="text-sm">
+                    <div><strong>EST NO:</strong> {selectedSaleForPrint.saleNumber}</div>
+                    <div><strong>DATE:</strong> {new Date(selectedSaleForPrint.saleDate).toLocaleDateString()} {new Date(selectedSaleForPrint.saleDate).toLocaleTimeString()}</div>
+                    <div><strong>PAGE:</strong> 1 of 1</div>
+                  </div>
+                  <div className="text-sm">
+                    <div><strong>Customer:</strong> {selectedSaleForPrint.customer?.name || 'Walk-in Customer'}</div>
+                    <div><strong>Phone:</strong> {selectedSaleForPrint.customer?.phone || 'N/A'}</div>
+                    <div><strong>Payment:</strong> {selectedSaleForPrint.paymentMethod}</div>
+                  </div>
+                </div>
+
+                {/* Items Table */}
+                <div className="mb-6">
+                  <table className="w-full border-collapse border border-black text-xs">
+                    <thead>
+                      <tr className="bg-gray-100">
+                        <th className="border border-black p-2 text-center w-[8%]">QTY</th>
+                        <th className="border border-black p-2 text-left w-[35%]">PRODUCTS</th>
+                        <th className="border border-black p-2 text-center w-[15%]">PACKING BATCH#</th>
+                        <th className="border border-black p-2 text-right w-[10%]">RATE</th>
+                        <th className="border border-black p-2 text-center w-[8%]">Disc%</th>
+                        <th className="border border-black p-2 text-right w-[10%]">Discount</th>
+                        <th className="border border-black p-2 text-right w-[14%]">NET AMOUNT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedSaleForPrint.saleItems.map((item, index) => {
+                        const discountPercent = ((item.unitPrice - (item.totalPrice / item.quantity)) / item.unitPrice * 100);
+                        const discountAmount = (item.unitPrice * item.quantity) - item.totalPrice;
+                        
+                        return (
+                          <tr key={index}>
+                            <td className="border border-black p-2 text-center">{item.quantity}</td>
+                            <td className="border border-black p-2">{item.medicine.name}{item.medicine.brand ? ' - ' + item.medicine.brand : ''}</td>
+                            <td className="border border-black p-2 text-center">{item.medicine.unitType || 'PCS'}</td>
+                            <td className="border border-black p-2 text-right">₹{item.unitPrice.toFixed(2)}</td>
+                            <td className="border border-black p-2 text-center">{discountPercent.toFixed(1)}%</td>
+                            <td className="border border-black p-2 text-right">₹{discountAmount.toFixed(2)}</td>
+                            <td className="border border-black p-2 text-right">₹{item.totalPrice.toFixed(2)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Totals */}
+                <div className="flex justify-end mb-6">
+                  <table className="w-1/2 text-sm">
+                    <tbody>
+                      <tr>
+                        <td className="py-1 px-4">Subtotal:</td>
+                        <td className="py-1 px-4 text-right">₹{selectedSaleForPrint.subtotal.toFixed(2)}</td>
+                      </tr>
+                      {selectedSaleForPrint.discountAmount > 0 && (
+                        <tr>
+                          <td className="py-1 px-4">Discount:</td>
+                          <td className="py-1 px-4 text-right">-₹{selectedSaleForPrint.discountAmount.toFixed(2)}</td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td className="py-1 px-4">Tax (18% GST):</td>
+                        <td className="py-1 px-4 text-right">₹{selectedSaleForPrint.taxAmount.toFixed(2)}</td>
+                      </tr>
+                      <tr className="border-t-2 border-black font-bold">
+                        <td className="py-2 px-4">NET TOTAL:</td>
+                        <td className="py-2 px-4 text-right">₹{selectedSaleForPrint.totalAmount.toFixed(2)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Footer */}
+                <div className="text-center mt-8">
+                  <div className="text-sm mb-2">Thank you for your business!</div>
+                  <div className="text-xs text-gray-600">
+                    This is a computer generated invoice. No signature required.<br />
+                    For any queries, please contact us at the above number.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
