@@ -1,0 +1,300 @@
+// Medical Store Management System Database Schema
+// This schema is designed to work with SQLite locally and PostgreSQL in production
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite" // Change to "postgresql" for production
+  url      = env("DATABASE_URL")
+}
+
+// User Management & Authentication
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      UserRole @default(STAFF)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  sales     Sale[]
+  purchases Purchase[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  STAFF
+}
+
+// Customer Management
+model Customer {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?  @unique
+  phone        String?
+  address      String?
+  dateOfBirth  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  sales         Sale[]
+  prescriptions Prescription[]
+
+  @@map("customers")
+}
+
+// Supplier Management
+model Supplier {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?  @unique
+  phone        String?
+  address      String?
+  contactPerson String?
+  paymentTerms String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  medicines  Medicine[]
+  purchases  Purchase[]
+
+  @@map("suppliers")
+}
+
+// Medicine Categories
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  medicines Medicine[]
+
+  @@map("categories")
+}
+
+// Medicine Inventory
+model Medicine {
+  id               String   @id @default(cuid())
+  name             String
+  brand            String?
+  genericName      String?
+  category         Category @relation(fields: [categoryId], references: [id])
+  categoryId       String
+  supplier         Supplier @relation(fields: [supplierId], references: [id])
+  supplierId       String
+  
+  // Inventory Details
+  batchNumber      String
+  barcode          String?  @unique
+  dosage           String?
+  strength         String?
+  unitType         String   // e.g., tablets, capsules, ml, etc.
+  
+  // Stock Management
+  quantity         Int      @default(0)
+  reorderLevel     Int      @default(10)
+  costPrice        Float
+  sellingPrice     Float
+  
+  // Dates
+  manufacturingDate DateTime?
+  expiryDate       DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  
+  active           Boolean  @default(true)
+
+  // Relations
+  saleItems     SaleItem[]
+  purchaseItems PurchaseItem[]
+  stockMovements StockMovement[]
+
+  @@map("medicines")
+}
+
+// Sales Management
+model Sale {
+  id            String   @id @default(cuid())
+  saleNumber    String   @unique
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  customerId    String?
+  user          User     @relation(fields: [userId], references: [id])
+  userId        String
+  
+  // Financial Details
+  subtotal      Float
+  discountAmount Float   @default(0)
+  discountPercent Float  @default(0)
+  taxAmount     Float    @default(0)
+  taxPercent    Float    @default(0)
+  totalAmount   Float
+  
+  paymentMethod PaymentMethod @default(CASH)
+  paymentStatus PaymentStatus @default(PAID)
+  
+  notes         String?
+  saleDate      DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  saleItems     SaleItem[]
+  prescription  Prescription? @relation(fields: [prescriptionId], references: [id])
+  prescriptionId String?
+
+  @@map("sales")
+}
+
+model SaleItem {
+  id           String   @id @default(cuid())
+  sale         Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleId       String
+  medicine     Medicine @relation(fields: [medicineId], references: [id])
+  medicineId   String
+  
+  quantity     Int
+  unitPrice    Float
+  discountAmount Float @default(0)
+  totalPrice   Float
+  
+  createdAt    DateTime @default(now())
+
+  @@map("sale_items")
+}
+
+// Purchase Management
+model Purchase {
+  id              String   @id @default(cuid())
+  purchaseNumber  String   @unique
+  supplier        Supplier @relation(fields: [supplierId], references: [id])
+  supplierId      String
+  user            User     @relation(fields: [userId], references: [id])
+  userId          String
+  
+  // Financial Details
+  subtotal        Float
+  discountAmount  Float    @default(0)
+  taxAmount       Float    @default(0)
+  totalAmount     Float
+  
+  status          PurchaseStatus @default(PENDING)
+  paymentStatus   PaymentStatus  @default(PENDING)
+  
+  notes           String?
+  purchaseDate    DateTime @default(now())
+  expectedDate    DateTime?
+  receivedDate    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  purchaseItems   PurchaseItem[]
+
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id           String   @id @default(cuid())
+  purchase     Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchaseId   String
+  medicine     Medicine @relation(fields: [medicineId], references: [id])
+  medicineId   String
+  
+  quantity     Int
+  unitPrice    Float
+  totalPrice   Float
+  
+  createdAt    DateTime @default(now())
+
+  @@map("purchase_items")
+}
+
+// Prescription Management
+model Prescription {
+  id            String   @id @default(cuid())
+  prescriptionNumber String @unique
+  customer      Customer @relation(fields: [customerId], references: [id])
+  customerId    String
+  doctorName    String
+  
+  // File storage
+  fileName      String?
+  filePath      String?
+  fileUrl       String?
+  
+  notes         String?
+  issueDate     DateTime
+  validUntil    DateTime?
+  verified      Boolean  @default(false)
+  verifiedAt    DateTime?
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  sales         Sale[]
+
+  @@map("prescriptions")
+}
+
+// Stock Movement Tracking
+model StockMovement {
+  id          String           @id @default(cuid())
+  medicine    Medicine         @relation(fields: [medicineId], references: [id])
+  medicineId  String
+  
+  type        StockMovementType
+  quantity    Int              // Positive for IN, Negative for OUT
+  reason      String
+  reference   String?          // Sale ID, Purchase ID, etc.
+  
+  createdAt   DateTime         @default(now())
+
+  @@map("stock_movements")
+}
+
+// Enums
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  BANK_TRANSFER
+  CREDIT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  PARTIAL
+  OVERDUE
+}
+
+enum PurchaseStatus {
+  PENDING
+  CONFIRMED
+  RECEIVED
+  CANCELLED
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  EXPIRED
+  DAMAGED
+  RETURN
+}
