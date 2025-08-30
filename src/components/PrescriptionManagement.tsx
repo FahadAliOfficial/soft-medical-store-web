@@ -1,6 +1,6 @@
 "use client"
 
-export default function PrescriptionManagement({ userRole }: { userRole: 'admin' | 'worker' }) {
+export default function PrescriptionManagement({ userRole }: { userRole: 'admin' | 'staff' }) {
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-6">

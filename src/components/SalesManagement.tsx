@@ -1,8 +1,6 @@
-"use client"
-
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   ShoppingCart, 
   Plus, 
@@ -22,217 +20,329 @@ import {
   Printer,
   CreditCard,
   Banknote,
-  Smartphone
+  Smartphone,
+  RefreshCw,
+  TrendingUp,
+  TrendingDown,
+  AlertCircle
 } from 'lucide-react';
 
-interface CartItem {
+interface Medicine {
   id: string;
   name: string;
-  brand: string;
+  brand?: string;
+  sellingPrice: number;
+  quantity: number;
+  batchNumber: string;
+  expiryDate: string;
+  barcode?: string;
+  unitType: string;
+}
+
+interface CartItem {
+  medicineId: string;
+  name: string;
+  brand?: string;
   unitPrice: number;
   quantity: number;
   batchNumber: string;
   expiryDate: string;
-  discount: number;
+  discountAmount: number;
+  totalPrice: number;
 }
 
 interface Sale {
   id: string;
-  date: string;
-  time: string;
-  customerName: string;
-  customerPhone: string;
-  items: CartItem[];
+  saleNumber: string;
+  customer?: {
+    id: string;
+    name: string;
+    phone?: string;
+    email?: string;
+  };
+  user: {
+    id: string;
+    name: string;
+  };
+  saleItems: {
+    id: string;
+    medicine: {
+      id: string;
+      name: string;
+      brand?: string;
+      unitType: string;
+    };
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+  }[];
   subtotal: number;
-  discount: number;
-  tax: number;
-  total: number;
-  paymentMethod: 'cash' | 'card' | 'upi';
-  status: 'completed' | 'pending' | 'cancelled';
+  discountAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  saleDate: string;
+  notes?: string;
 }
 
-export default function SalesManagement({ userRole }: { userRole: 'admin' | 'worker' }) {
+interface SalesAnalytics {
+  totalRevenue: number;
+  totalTransactions: number;
+  totalDiscount: number;
+  totalTax: number;
+  averageTransactionValue: number;
+  revenueGrowth: number;
+  transactionGrowth: number;
+  topMedicines: Array<{
+    medicine: {
+      id: string;
+      name: string;
+      brand?: string;
+    };
+    quantitySold: number;
+    revenue: number;
+  }>;
+  paymentMethodStats: Array<{
+    paymentMethod: string;
+    _sum: { totalAmount: number };
+    _count: number;
+  }>;
+}
+
+export default function SalesManagement({ userRole }: { userRole: 'admin' | 'staff' }) {
   const [activeTab, setActiveTab] = useState('new-sale');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [analytics, setAnalytics] = useState<SalesAnalytics | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
   const [customerInfo, setCustomerInfo] = useState({
     name: '',
     phone: '',
     email: ''
   });
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'upi'>('cash');
-  const [globalDiscount, setGlobalDiscount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'UPI'>('CASH');
+  const [globalDiscountPercent, setGlobalDiscountPercent] = useState(0);
+  const [notes, setNotes] = useState('');
 
-  // Sample medicine inventory for search
-  const medicines = [
-    {
-      id: "MED001",
-      name: "Paracetamol 500mg",
-      brand: "Crocin",
-      unitPrice: 2.50,
-      stockQuantity: 150,
-      batchNumber: "BT001",
-      expiryDate: "2026-03-15",
-      barcode: "1234567890123"
-    },
-    {
-      id: "MED002", 
-      name: "Amoxicillin 250mg",
-      brand: "Novamox",
-      unitPrice: 15.75,
-      stockQuantity: 8,
-      batchNumber: "BT002",
-      expiryDate: "2025-12-20",
-      barcode: "2345678901234"
-    },
-    {
-      id: "MED003",
-      name: "Vitamin D3",
-      brand: "HealthPlus",
-      unitPrice: 8.25,
-      stockQuantity: 75,
-      batchNumber: "BT003",
-      expiryDate: "2026-08-10",
-      barcode: "3456789012345"
+  // Fetch medicines for search
+  const fetchMedicines = async () => {
+    try {
+      const response = await fetch('/api/medicines');
+      if (response.ok) {
+        const data = await response.json();
+        setMedicines(data.medicines || []);
+      }
+    } catch (error) {
+      console.error('Error fetching medicines:', error);
     }
-  ];
+  };
 
-  // Sample sales history
-  const [salesHistory] = useState<Sale[]>([
-    {
-      id: "INV001",
-      date: "2025-08-30",
-      time: "10:30 AM",
-      customerName: "John Doe",
-      customerPhone: "+91 98765 43210",
-      items: [
-        {
-          id: "MED001",
-          name: "Paracetamol 500mg",
-          brand: "Crocin",
-          unitPrice: 2.50,
-          quantity: 2,
-          batchNumber: "BT001",
-          expiryDate: "2026-03-15",
-          discount: 0
-        }
-      ],
-      subtotal: 5.00,
-      discount: 0,
-      tax: 0.90,
-      total: 5.90,
-      paymentMethod: 'cash',
-      status: 'completed'
+  // Fetch sales history
+  const fetchSales = async () => {
+    try {
+      setLoading(true);
+      const response = await fetch('/api/sales?limit=20');
+      if (response.ok) {
+        const data = await response.json();
+        setSales(data.sales || []);
+      }
+    } catch (error) {
+      console.error('Error fetching sales:', error);
+    } finally {
+      setLoading(false);
     }
-  ]);
+  };
 
+  // Fetch analytics
+  const fetchAnalytics = async (period = 'today') => {
+    try {
+      const response = await fetch(`/api/sales/analytics?period=${period}`);
+      if (response.ok) {
+        const data = await response.json();
+        setAnalytics(data.analytics);
+      }
+    } catch (error) {
+      console.error('Error fetching analytics:', error);
+    }
+  };
+
+  // Filter medicines by search term and barcode
   const filteredMedicines = medicines.filter(med => 
     med.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    med.brand.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    med.barcode.includes(barcodeInput)
+    (med.brand && med.brand.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (barcodeInput && med.barcode && med.barcode.includes(barcodeInput))
   );
 
-  const addToCart = (medicine: any) => {
-    const existingItem = cart.find(item => item.id === medicine.id);
+  // Add medicine to cart
+  const addToCart = (medicine: Medicine) => {
+    if (medicine.quantity <= 0) {
+      alert('This medicine is out of stock!');
+      return;
+    }
+
+    const existingItem = cart.find(item => item.medicineId === medicine.id);
     
     if (existingItem) {
-      setCart(cart.map(item => 
-        item.id === medicine.id 
-          ? { ...item, quantity: item.quantity + 1 }
-          : item
-      ));
+      if (existingItem.quantity >= medicine.quantity) {
+        alert('Cannot add more than available stock!');
+        return;
+      }
+      updateCartQuantity(medicine.id, existingItem.quantity + 1);
     } else {
-      setCart([...cart, {
-        id: medicine.id,
+      const newItem: CartItem = {
+        medicineId: medicine.id,
         name: medicine.name,
         brand: medicine.brand,
-        unitPrice: medicine.unitPrice,
+        unitPrice: medicine.sellingPrice,
         quantity: 1,
         batchNumber: medicine.batchNumber,
         expiryDate: medicine.expiryDate,
-        discount: 0
-      }]);
+        discountAmount: 0,
+        totalPrice: medicine.sellingPrice,
+      };
+      setCart([...cart, newItem]);
     }
   };
 
-  const updateCartQuantity = (id: string, quantity: number) => {
+  // Update cart item quantity
+  const updateCartQuantity = (medicineId: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(id);
+      removeFromCart(medicineId);
       return;
     }
-    setCart(cart.map(item => 
-      item.id === id ? { ...item, quantity } : item
-    ));
+
+    const medicine = medicines.find(m => m.id === medicineId);
+    if (medicine && quantity > medicine.quantity) {
+      alert('Cannot exceed available stock!');
+      return;
+    }
+
+    setCart(cart.map(item => {
+      if (item.medicineId === medicineId) {
+        const totalPrice = (item.unitPrice * quantity) - item.discountAmount;
+        return { ...item, quantity, totalPrice };
+      }
+      return item;
+    }));
   };
 
-  const updateItemDiscount = (id: string, discount: number) => {
-    setCart(cart.map(item => 
-      item.id === id ? { ...item, discount } : item
-    ));
+  // Update item discount
+  const updateItemDiscount = (medicineId: string, discountAmount: number) => {
+    setCart(cart.map(item => {
+      if (item.medicineId === medicineId) {
+        const totalPrice = (item.unitPrice * item.quantity) - discountAmount;
+        return { ...item, discountAmount, totalPrice };
+      }
+      return item;
+    }));
   };
 
-  const removeFromCart = (id: string) => {
-    setCart(cart.filter(item => item.id !== id));
+  // Remove item from cart
+  const removeFromCart = (medicineId: string) => {
+    setCart(cart.filter(item => item.medicineId !== medicineId));
   };
 
+  // Calculate totals
   const calculateSubtotal = () => {
-    return cart.reduce((sum, item) => {
-      const itemTotal = item.unitPrice * item.quantity;
-      const itemDiscount = (itemTotal * item.discount) / 100;
-      return sum + (itemTotal - itemDiscount);
-    }, 0);
+    return cart.reduce((sum, item) => sum + item.totalPrice, 0);
   };
 
-  const calculateTax = () => {
-    const subtotal = calculateSubtotal();
-    const globalDiscountAmount = (subtotal * globalDiscount) / 100;
-    const discountedSubtotal = subtotal - globalDiscountAmount;
+  const calculateGlobalDiscountAmount = () => {
+    return (calculateSubtotal() * globalDiscountPercent) / 100;
+  };
+
+  const calculateTaxAmount = () => {
+    const discountedSubtotal = calculateSubtotal() - calculateGlobalDiscountAmount();
     return discountedSubtotal * 0.18; // 18% GST
   };
 
   const calculateTotal = () => {
-    const subtotal = calculateSubtotal();
-    const globalDiscountAmount = (subtotal * globalDiscount) / 100;
-    const tax = calculateTax();
-    return subtotal - globalDiscountAmount + tax;
+    return calculateSubtotal() - calculateGlobalDiscountAmount() + calculateTaxAmount();
   };
 
-  const processSale = () => {
+  // Process sale
+  const processSale = async () => {
     if (cart.length === 0) {
       alert('Cart is empty!');
       return;
     }
 
     if (!customerInfo.name || !customerInfo.phone) {
-      alert('Please enter customer details!');
+      alert('Please enter customer name and phone number!');
       return;
     }
 
-    // Process the sale (in real app, this would hit an API)
-    const newSale: Sale = {
-      id: `INV${String(salesHistory.length + 1).padStart(3, '0')}`,
-      date: new Date().toISOString().split('T')[0],
-      time: new Date().toLocaleTimeString(),
-      customerName: customerInfo.name,
-      customerPhone: customerInfo.phone,
-      items: [...cart],
-      subtotal: calculateSubtotal(),
-      discount: globalDiscount,
-      tax: calculateTax(),
-      total: calculateTotal(),
-      paymentMethod,
-      status: 'completed'
-    };
+    setSubmitting(true);
+    try {
+      const saleData = {
+        customerInfo,
+        items: cart,
+        subtotal: calculateSubtotal(),
+        discountPercent: globalDiscountPercent,
+        discountAmount: calculateGlobalDiscountAmount(),
+        taxPercent: 18,
+        taxAmount: calculateTaxAmount(),
+        totalAmount: calculateTotal(),
+        paymentMethod,
+        notes,
+        // userId will be set by the backend using the current session
+      };
 
-    // Clear the cart and customer info
-    setCart([]);
-    setCustomerInfo({ name: '', phone: '', email: '' });
-    setGlobalDiscount(0);
-    setBarcodeInput('');
-    setSearchTerm('');
+      const response = await fetch('/api/sales', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(saleData),
+      });
 
-    alert(`Sale completed! Invoice ID: ${newSale.id}`);
+      if (response.ok) {
+        const result = await response.json();
+        alert(`Sale completed successfully! Invoice: ${result.sale.saleNumber}`);
+        
+        // Clear the form
+        setCart([]);
+        setCustomerInfo({ name: '', phone: '', email: '' });
+        setGlobalDiscountPercent(0);
+        setNotes('');
+        setBarcodeInput('');
+        setSearchTerm('');
+        
+        // Refresh data
+        fetchMedicines();
+        fetchSales();
+        if (userRole === 'admin') {
+          fetchAnalytics();
+        }
+      } else {
+        const errorData = await response.json();
+        alert(errorData.error || 'Failed to process sale');
+      }
+    } catch (error) {
+      console.error('Error processing sale:', error);
+      alert('Failed to process sale');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Search by barcode
+  const searchByBarcode = () => {
+    if (!barcodeInput) return;
+    
+    const medicine = medicines.find(m => m.barcode === barcodeInput);
+    if (medicine) {
+      addToCart(medicine);
+      setBarcodeInput('');
+    } else {
+      alert('Medicine not found with this barcode!');
+    }
   };
 
   const tabs = userRole === 'admin' 
@@ -246,21 +356,42 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
         { id: 'sales-history', label: 'Recent Sales', icon: Receipt }
       ];
 
+  useEffect(() => {
+    fetchMedicines();
+    fetchSales();
+    if (userRole === 'admin') {
+      fetchAnalytics();
+    }
+  }, [userRole]);
+
   return (
-    <div className="p-6 bg-gray-50 min-h-screen">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Sales & Billing</h1>
-        <p className="text-gray-600">
-          {userRole === 'admin' 
-            ? 'Complete sales management with analytics and reporting'
-            : 'Process daily sales and manage customer billing'
-          }
-        </p>
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Sales & Billing</h1>
+          <p className="text-gray-600">
+            {userRole === 'admin' 
+              ? 'Complete sales management with analytics and reporting'
+              : 'Process daily sales and manage customer billing'
+            }
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            fetchMedicines();
+            fetchSales();
+            if (userRole === 'admin') fetchAnalytics();
+          }}
+          className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+        >
+          <RefreshCw className="w-4 h-4" />
+          Refresh
+        </button>
       </div>
 
       {/* Tabs */}
-      <div className="bg-white rounded-xl border border-gray-200 mb-8">
+      <div className="bg-white rounded-xl shadow-lg border border-gray-100">
         <div className="flex border-b border-gray-200">
           {tabs.map(tab => {
             const Icon = tab.icon;
@@ -295,9 +426,13 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                       placeholder="Scan barcode or enter manually"
                       value={barcodeInput}
                       onChange={(e) => setBarcodeInput(e.target.value)}
+                      onKeyPress={(e) => e.key === 'Enter' && searchByBarcode()}
                       className="flex-1 px-3 py-2 border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                     />
-                    <button className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                    <button 
+                      onClick={searchByBarcode}
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg"
+                    >
                       Add
                     </button>
                   </div>
@@ -324,21 +459,32 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                           <div>
                             <h4 className="font-semibold text-gray-900">{medicine.name}</h4>
                             <p className="text-sm text-gray-600">{medicine.brand}</p>
+                            <p className="text-xs text-gray-500">Batch: {medicine.batchNumber}</p>
                           </div>
-                          <span className="text-lg font-bold text-green-600">₹{medicine.unitPrice}</span>
+                          <span className="text-lg font-bold text-green-600">₹{medicine.sellingPrice}</span>
                         </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-sm text-gray-500">Stock: {medicine.stockQuantity}</span>
+                          <span className={`text-sm ${medicine.quantity > 0 ? 'text-gray-500' : 'text-red-500'}`}>
+                            Stock: {medicine.quantity} {medicine.unitType}
+                          </span>
                           <button
                             onClick={() => addToCart(medicine)}
-                            className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm"
+                            disabled={medicine.quantity <= 0}
+                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white px-3 py-1 rounded text-sm"
                           >
-                            Add to Cart
+                            {medicine.quantity > 0 ? 'Add to Cart' : 'Out of Stock'}
                           </button>
                         </div>
                       </div>
                     ))}
                   </div>
+
+                  {filteredMedicines.length === 0 && (searchTerm || barcodeInput) && (
+                    <div className="text-center py-8 text-gray-500">
+                      <Search className="w-12 h-12 mx-auto mb-4 text-gray-300" />
+                      <p>No medicines found matching your search</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Cart Items */}
@@ -346,11 +492,12 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">Cart Items ({cart.length})</h3>
                   <div className="space-y-3">
                     {cart.map(item => (
-                      <div key={item.id} className="bg-white p-4 rounded-lg border border-gray-200">
+                      <div key={item.medicineId} className="bg-white p-4 rounded-lg border border-gray-200">
                         <div className="flex items-center justify-between">
                           <div className="flex-1">
                             <h4 className="font-medium text-gray-900">{item.name}</h4>
                             <p className="text-sm text-gray-600">{item.brand}</p>
+                            <p className="text-xs text-gray-500">₹{item.unitPrice} each</p>
                           </div>
                           
                           <div className="flex items-center gap-4">
@@ -360,29 +507,29 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                                 type="number"
                                 min="1"
                                 value={item.quantity}
-                                onChange={(e) => updateCartQuantity(item.id, parseInt(e.target.value))}
+                                onChange={(e) => updateCartQuantity(item.medicineId, parseInt(e.target.value) || 1)}
                                 className="w-16 px-2 py-1 border border-gray-300 rounded text-center"
                               />
                             </div>
                             
                             <div className="flex items-center gap-2">
-                              <label className="text-sm text-gray-600">Disc %:</label>
+                              <label className="text-sm text-gray-600">Disc ₹:</label>
                               <input
                                 type="number"
                                 min="0"
-                                max="100"
-                                value={item.discount}
-                                onChange={(e) => updateItemDiscount(item.id, parseFloat(e.target.value) || 0)}
-                                className="w-16 px-2 py-1 border border-gray-300 rounded text-center"
+                                step="0.01"
+                                value={item.discountAmount}
+                                onChange={(e) => updateItemDiscount(item.medicineId, parseFloat(e.target.value) || 0)}
+                                className="w-20 px-2 py-1 border border-gray-300 rounded text-center"
                               />
                             </div>
                             
                             <span className="font-semibold text-gray-900 min-w-[80px] text-right">
-                              ₹{((item.unitPrice * item.quantity) * (1 - item.discount / 100)).toFixed(2)}
+                              ₹{item.totalPrice.toFixed(2)}
                             </span>
                             
                             <button
-                              onClick={() => removeFromCart(item.id)}
+                              onClick={() => removeFromCart(item.medicineId)}
                               className="text-red-600 hover:bg-red-50 p-1 rounded"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -412,6 +559,7 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                       <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
                       <input
                         type="text"
+                        required
                         value={customerInfo.name}
                         onChange={(e) => setCustomerInfo({...customerInfo, name: e.target.value})}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -422,6 +570,7 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                       <label className="block text-sm font-medium text-gray-700 mb-1">Phone *</label>
                       <input
                         type="tel"
+                        required
                         value={customerInfo.phone}
                         onChange={(e) => setCustomerInfo({...customerInfo, phone: e.target.value})}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
@@ -458,17 +607,21 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                           type="number"
                           min="0"
                           max="100"
-                          value={globalDiscount}
-                          onChange={(e) => setGlobalDiscount(parseFloat(e.target.value) || 0)}
+                          step="0.1"
+                          value={globalDiscountPercent}
+                          onChange={(e) => setGlobalDiscountPercent(parseFloat(e.target.value) || 0)}
                           className="w-16 px-2 py-1 border border-gray-300 rounded text-center"
                         />
                         <span>%</span>
+                        <span className="text-sm text-gray-500">
+                          (₹{calculateGlobalDiscountAmount().toFixed(2)})
+                        </span>
                       </div>
                     </div>
                     
                     <div className="flex justify-between">
                       <span className="text-gray-600">Tax (18% GST):</span>
-                      <span className="font-semibold">₹{calculateTax().toFixed(2)}</span>
+                      <span className="font-semibold">₹{calculateTaxAmount().toFixed(2)}</span>
                     </div>
                     
                     <div className="border-t pt-3">
@@ -484,9 +637,9 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                     <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
                     <div className="grid grid-cols-3 gap-2">
                       <button
-                        onClick={() => setPaymentMethod('cash')}
+                        onClick={() => setPaymentMethod('CASH')}
                         className={`p-2 rounded-lg border text-center ${
-                          paymentMethod === 'cash' 
+                          paymentMethod === 'CASH' 
                             ? 'border-blue-600 bg-blue-50 text-blue-600' 
                             : 'border-gray-300 hover:border-gray-400'
                         }`}
@@ -495,9 +648,9 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                         <span className="text-xs">Cash</span>
                       </button>
                       <button
-                        onClick={() => setPaymentMethod('card')}
+                        onClick={() => setPaymentMethod('CARD')}
                         className={`p-2 rounded-lg border text-center ${
-                          paymentMethod === 'card' 
+                          paymentMethod === 'CARD' 
                             ? 'border-blue-600 bg-blue-50 text-blue-600' 
                             : 'border-gray-300 hover:border-gray-400'
                         }`}
@@ -506,9 +659,9 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                         <span className="text-xs">Card</span>
                       </button>
                       <button
-                        onClick={() => setPaymentMethod('upi')}
+                        onClick={() => setPaymentMethod('UPI')}
                         className={`p-2 rounded-lg border text-center ${
-                          paymentMethod === 'upi' 
+                          paymentMethod === 'UPI' 
                             ? 'border-blue-600 bg-blue-50 text-blue-600' 
                             : 'border-gray-300 hover:border-gray-400'
                         }`}
@@ -519,14 +672,35 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                     </div>
                   </div>
 
+                  {/* Notes */}
+                  <div className="mt-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={2}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="Additional notes (optional)"
+                    />
+                  </div>
+
                   {/* Complete Sale Button */}
                   <button
                     onClick={processSale}
-                    disabled={cart.length === 0}
+                    disabled={cart.length === 0 || submitting}
                     className="w-full mt-6 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white px-4 py-3 rounded-lg font-semibold flex items-center justify-center gap-2"
                   >
-                    <Receipt className="w-5 h-5" />
-                    Complete Sale
+                    {submitting ? (
+                      <>
+                        <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                        Processing...
+                      </>
+                    ) : (
+                      <>
+                        <Receipt className="w-5 h-5" />
+                        Complete Sale
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -545,82 +719,174 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'wor
                 )}
               </div>
 
-              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-gray-50 border-b border-gray-200">
-                      <tr>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Invoice ID</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Customer</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Date & Time</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Items</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Total</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-900">Payment</th>
-                        <th className="text-center py-3 px-4 font-semibold text-gray-900">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {salesHistory.map(sale => (
-                        <tr key={sale.id} className="hover:bg-gray-50">
-                          <td className="py-3 px-4 font-medium text-blue-600">{sale.id}</td>
-                          <td className="py-3 px-4">
-                            <div>
-                              <p className="font-medium text-gray-900">{sale.customerName}</p>
-                              <p className="text-sm text-gray-600">{sale.customerPhone}</p>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div>
-                              <p className="text-gray-900">{sale.date}</p>
-                              <p className="text-sm text-gray-600">{sale.time}</p>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">{sale.items.length} items</td>
-                          <td className="py-3 px-4 font-semibold text-green-600">₹{sale.total.toFixed(2)}</td>
-                          <td className="py-3 px-4">
-                            <span className="inline-flex px-2 py-1 text-xs font-medium rounded-full bg-green-50 text-green-600">
-                              {sale.paymentMethod.toUpperCase()}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex justify-center gap-2">
-                              <button className="p-1 text-blue-600 hover:bg-blue-50 rounded">
-                                <Eye className="w-4 h-4" />
-                              </button>
-                              <button className="p-1 text-gray-600 hover:bg-gray-50 rounded">
-                                <Printer className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {loading ? (
+                <div className="text-center py-8">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+                  <p className="text-gray-500 mt-2">Loading sales...</p>
                 </div>
-              </div>
+              ) : (
+                <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-gray-50 border-b border-gray-200">
+                        <tr>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Invoice ID</th>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Customer</th>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Date & Time</th>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Items</th>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Total</th>
+                          <th className="text-left py-3 px-4 font-semibold text-gray-900">Payment</th>
+                          <th className="text-center py-3 px-4 font-semibold text-gray-900">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200">
+                        {sales.map(sale => (
+                          <tr key={sale.id} className="hover:bg-gray-50">
+                            <td className="py-3 px-4 font-medium text-blue-600">{sale.saleNumber}</td>
+                            <td className="py-3 px-4">
+                              <div>
+                                <p className="font-medium text-gray-900">{sale.customer?.name || 'Walk-in Customer'}</p>
+                                <p className="text-sm text-gray-600">{sale.customer?.phone}</p>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div>
+                                <p className="text-gray-900">{new Date(sale.saleDate).toLocaleDateString()}</p>
+                                <p className="text-sm text-gray-600">{new Date(sale.saleDate).toLocaleTimeString()}</p>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">{sale.saleItems.length} items</td>
+                            <td className="py-3 px-4 font-semibold text-green-600">₹{sale.totalAmount.toFixed(2)}</td>
+                            <td className="py-3 px-4">
+                              <span className="inline-flex px-2 py-1 text-xs font-medium rounded-full bg-green-50 text-green-600">
+                                {sale.paymentMethod}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex justify-center gap-2">
+                                <button className="p-1 text-blue-600 hover:bg-blue-50 rounded">
+                                  <Eye className="w-4 h-4" />
+                                </button>
+                                <button className="p-1 text-gray-600 hover:bg-gray-50 rounded">
+                                  <Printer className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  
+                  {sales.length === 0 && (
+                    <div className="text-center py-8">
+                      <Receipt className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-500">No sales found</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'analytics' && userRole === 'admin' && (
             <div>
               <h3 className="text-xl font-semibold text-gray-900 mb-6">Sales Analytics</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white p-6 rounded-lg border border-gray-200">
-                  <h4 className="text-lg font-semibold text-gray-900 mb-2">Today's Sales</h4>
-                  <p className="text-3xl font-bold text-green-600">₹2,847</p>
-                  <p className="text-sm text-gray-600">+12% from yesterday</p>
+              
+              {analytics ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="bg-white p-6 rounded-lg border border-gray-200">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-medium text-gray-600">Today's Revenue</h4>
+                        <p className="text-2xl font-bold text-green-600">₹{analytics.totalRevenue.toFixed(2)}</p>
+                        <div className="flex items-center mt-1">
+                          {analytics.revenueGrowth >= 0 ? (
+                            <TrendingUp className="w-4 h-4 text-green-500 mr-1" />
+                          ) : (
+                            <TrendingDown className="w-4 h-4 text-red-500 mr-1" />
+                          )}
+                          <span className={`text-sm ${analytics.revenueGrowth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {Math.abs(analytics.revenueGrowth).toFixed(1)}%
+                          </span>
+                        </div>
+                      </div>
+                      <DollarSign className="w-8 h-8 text-green-600" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-lg border border-gray-200">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-medium text-gray-600">Transactions</h4>
+                        <p className="text-2xl font-bold text-blue-600">{analytics.totalTransactions}</p>
+                        <div className="flex items-center mt-1">
+                          {analytics.transactionGrowth >= 0 ? (
+                            <TrendingUp className="w-4 h-4 text-green-500 mr-1" />
+                          ) : (
+                            <TrendingDown className="w-4 h-4 text-red-500 mr-1" />
+                          )}
+                          <span className={`text-sm ${analytics.transactionGrowth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {Math.abs(analytics.transactionGrowth).toFixed(1)}%
+                          </span>
+                        </div>
+                      </div>
+                      <Receipt className="w-8 h-8 text-blue-600" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-lg border border-gray-200">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-medium text-gray-600">Avg. Transaction</h4>
+                        <p className="text-2xl font-bold text-purple-600">₹{analytics.averageTransactionValue.toFixed(2)}</p>
+                        <p className="text-sm text-gray-500 mt-1">Per sale</p>
+                      </div>
+                      <Calculator className="w-8 h-8 text-purple-600" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-lg border border-gray-200">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-medium text-gray-600">Total Discount</h4>
+                        <p className="text-2xl font-bold text-orange-600">₹{analytics.totalDiscount.toFixed(2)}</p>
+                        <p className="text-sm text-gray-500 mt-1">Given today</p>
+                      </div>
+                      <Percent className="w-8 h-8 text-orange-600" />
+                    </div>
+                  </div>
+
+                  {/* Top Medicines */}
+                  {analytics.topMedicines.length > 0 && (
+                    <div className="md:col-span-2 lg:col-span-4 bg-white p-6 rounded-lg border border-gray-200">
+                      <h4 className="text-lg font-semibold text-gray-900 mb-4">Top Selling Medicines</h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {analytics.topMedicines.slice(0, 6).map((item, index) => (
+                          <div key={item.medicine.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                            <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                              <span className="text-sm font-semibold text-blue-600">#{index + 1}</span>
+                            </div>
+                            <div className="flex-1">
+                              <p className="font-medium text-gray-900">{item.medicine.name}</p>
+                              <p className="text-sm text-gray-600">{item.medicine.brand}</p>
+                              <div className="flex justify-between text-sm">
+                                <span className="text-gray-500">Qty: {item.quantitySold}</span>
+                                <span className="text-green-600 font-semibold">₹{item.revenue.toFixed(2)}</span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="bg-white p-6 rounded-lg border border-gray-200">
-                  <h4 className="text-lg font-semibold text-gray-900 mb-2">This Month</h4>
-                  <p className="text-3xl font-bold text-blue-600">₹45,231</p>
-                  <p className="text-sm text-gray-600">+8% from last month</p>
+              ) : (
+                <div className="text-center py-8">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+                  <p className="text-gray-500 mt-2">Loading analytics...</p>
                 </div>
-                <div className="bg-white p-6 rounded-lg border border-gray-200">
-                  <h4 className="text-lg font-semibold text-gray-900 mb-2">Total Transactions</h4>
-                  <p className="text-3xl font-bold text-purple-600">1,247</p>
-                  <p className="text-sm text-gray-600">+15% from last month</p>
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>

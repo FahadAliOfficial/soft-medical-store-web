@@ -29,11 +29,31 @@ import PrescriptionManagement from '@/components/PrescriptionManagement'
 import ReportsAnalytics from '@/components/ReportsAnalytics'
 import UserManagement from '@/components/UserManagement'
 
-export default function Dashboard({ userRole }: { userRole: 'admin' | 'worker' }) {
+export default function Dashboard({ userRole }: { userRole: 'admin' | 'staff' }) {
   const [activeTab, setActiveTab] = useState('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(true)
 
-  // Admin has access to all features, Worker has limited access
+  const handleLogout = async () => {
+    try {
+      // Call logout API
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+      });
+      
+      // Clear localStorage
+      localStorage.removeItem('user');
+      
+      // Refresh the page to reset the app state
+      window.location.reload();
+    } catch (error) {
+      console.error('Logout error:', error);
+      // Force reload even if API call fails
+      localStorage.removeItem('user');
+      window.location.reload();
+    }
+  }
+
+  // Admin has access to all features, Staff has limited access
   const adminNavigationItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
     { id: 'inventory', label: 'Inventory', icon: Package },
@@ -45,7 +65,7 @@ export default function Dashboard({ userRole }: { userRole: 'admin' | 'worker' }
     { id: 'users', label: 'User Management', icon: Shield }
   ]
 
-  const workerNavigationItems = [
+  const staffNavigationItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Home },
     { id: 'sales', label: 'Sales & Billing', icon: ShoppingCart },
     { id: 'customers', label: 'Customers', icon: Users },
@@ -53,7 +73,7 @@ export default function Dashboard({ userRole }: { userRole: 'admin' | 'worker' }
     { id: 'inventory', label: 'View Inventory', icon: Package }
   ]
 
-  const navigationItems = userRole === 'admin' ? adminNavigationItems : workerNavigationItems
+  const navigationItems = userRole === 'admin' ? adminNavigationItems : staffNavigationItems
 
   const renderActiveComponent = () => {
     switch (activeTab) {
@@ -188,6 +208,14 @@ export default function Dashboard({ userRole }: { userRole: 'admin' | 'worker' }
                   </p>
                 </div>
               </div>
+
+              {/* Logout Button */}
+              <button
+                onClick={handleLogout}
+                className="px-4 py-2 text-sm font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors border border-red-200 hover:border-red-300"
+              >
+                Logout
+              </button>
             </div>
           </div>
         </header>

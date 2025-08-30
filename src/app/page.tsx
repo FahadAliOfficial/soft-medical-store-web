@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Eye, EyeOff, Lock, Mail, Pill } from "lucide-react";
 import Dashboard from "@/components/Dashboard";
 
 export default function PharmacyManagementSystem() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userRole, setUserRole] = useState<'admin' | 'worker' | null>(null);
+  const [userRole, setUserRole] = useState<'admin' | 'staff' | null>(null);
+  const [user, setUser] = useState<{ id: string; email: string; name: string; role: string } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({
     email: "",
     password: "",
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
@@ -24,35 +26,69 @@ export default function PharmacyManagementSystem() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    setError("");
 
-    // Simulate API call with role-based authentication
-    setTimeout(() => {
-      if (formData.email && formData.password) {
-        // Determine user role based on email (in real app, this comes from backend)
-        if (formData.email.includes('admin') || formData.email === 'admin@pharmacare.com') {
-          setUserRole('admin');
-        } else {
-          setUserRole('worker');
-        }
-        setIsLoggedIn(true);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: formData.email,
+          password: formData.password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Login failed');
       }
+
+      // Set user data
+      setUser(data.user);
+      setUserRole(data.user.role === 'admin' ? 'admin' : 'staff');
+      setIsLoggedIn(true);
+
+      // Store user data in localStorage for persistence
+      localStorage.setItem('user', JSON.stringify(data.user));
+      
+    } catch (error: any) {
+      setError(error.message || 'Login failed. Please try again.');
+    } finally {
       setIsLoading(false);
-    }, 1000);
+    }
   };
 
-  const fillDemoCredentials = (role: 'admin' | 'worker') => {
+  const fillDemoCredentials = (role: 'admin' | 'staff') => {
     if (role === 'admin') {
       setFormData({
-        email: "admin@pharmacare.com",
+        email: "admin@medicalstore.com",
         password: "admin123"
       });
     } else {
       setFormData({
-        email: "worker@pharmacare.com", 
-        password: "worker123"
+        email: "staff@medicalstore.com", 
+        password: "staff123"
       });
     }
   };
+
+  // Check for existing session on component mount
+  useEffect(() => {
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      try {
+        const userData = JSON.parse(savedUser);
+        setUser(userData);
+        setUserRole(userData.role === 'admin' ? 'admin' : 'staff');
+        setIsLoggedIn(true);
+      } catch (error) {
+        localStorage.removeItem('user');
+      }
+    }
+  }, []);
 
   if (isLoggedIn && userRole) {
     return <Dashboard userRole={userRole} />;
@@ -195,11 +231,11 @@ export default function PharmacyManagementSystem() {
               
               <button
                 type="button"
-                onClick={() => fillDemoCredentials('worker')}
+                onClick={() => fillDemoCredentials('staff')}
                 className="text-left w-full p-3 hover:bg-green-100 rounded-lg transition-colors border border-green-200"
               >
                 <div className="flex items-center justify-between mb-1">
-                  <p className="text-sm font-semibold text-green-800">👩‍⚕️ Worker Access</p>
+                  <p className="text-sm font-semibold text-green-800">👩‍⚕️ Staff Access</p>
                   <span className="text-xs bg-green-200 text-green-800 px-2 py-1 rounded-full">Daily Sales</span>
                 </div>
                 <p className="text-xs text-green-600">worker@pharmacare.com / worker123</p>

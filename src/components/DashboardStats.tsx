@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from 'recharts'
 
-export default function DashboardStats({ userRole }: { userRole: 'admin' | 'worker' }) {
+export default function DashboardStats({ userRole }: { userRole: 'admin' | 'staff' }) {
   // Mock data - in real app, this would come from your API
   const stats = [
     {
