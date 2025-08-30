@@ -43,7 +43,8 @@ interface CartItem {
   medicineId: string;
   name: string;
   brand?: string;
-  unitPrice: number;
+  originalPrice: number; // Database price (for reference)
+  unitPrice: number;     // Actual selling price (can be modified)
   quantity: number;
   batchNumber: string;
   expiryDate: string;
@@ -199,7 +200,8 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
         medicineId: medicine.id,
         name: medicine.name,
         brand: medicine.brand,
-        unitPrice: medicine.sellingPrice,
+        originalPrice: medicine.sellingPrice, // Store original DB price
+        unitPrice: medicine.sellingPrice,     // Current selling price (editable)
         quantity: 1,
         batchNumber: medicine.batchNumber,
         expiryDate: medicine.expiryDate,
@@ -238,6 +240,19 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
       if (item.medicineId === medicineId) {
         const totalPrice = (item.unitPrice * item.quantity) - discountAmount;
         return { ...item, discountAmount, totalPrice };
+      }
+      return item;
+    }));
+  };
+
+  // Update item unit price
+  const updateItemPrice = (medicineId: string, newPrice: number) => {
+    if (newPrice < 0) return; // Prevent negative prices
+    
+    setCart(cart.map(item => {
+      if (item.medicineId === medicineId) {
+        const totalPrice = (newPrice * item.quantity) - item.discountAmount;
+        return { ...item, unitPrice: newPrice, totalPrice };
       }
       return item;
     }));
@@ -497,10 +512,17 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
                           <div className="flex-1">
                             <h4 className="font-medium text-gray-900">{item.name}</h4>
                             <p className="text-sm text-gray-600">{item.brand}</p>
-                            <p className="text-xs text-gray-500">₹{item.unitPrice} each</p>
+                            <div className="flex items-center gap-2 text-xs text-gray-500">
+                              <span>DB Price: ₹{item.originalPrice}</span>
+                              {item.unitPrice !== item.originalPrice && (
+                                <span className="bg-orange-100 text-orange-600 px-2 py-1 rounded-full">
+                                  Custom Price
+                                </span>
+                              )}
+                            </div>
                           </div>
                           
-                          <div className="flex items-center gap-4">
+                          <div className="flex items-center gap-3">
                             <div className="flex items-center gap-2">
                               <label className="text-sm text-gray-600">Qty:</label>
                               <input
@@ -510,6 +532,30 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
                                 onChange={(e) => updateCartQuantity(item.medicineId, parseInt(e.target.value) || 1)}
                                 className="w-16 px-2 py-1 border border-gray-300 rounded text-center"
                               />
+                            </div>
+                            
+                            <div className="flex items-center gap-2">
+                              <label className="text-sm text-gray-600">Price ₹:</label>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={item.unitPrice}
+                                  onChange={(e) => updateItemPrice(item.medicineId, parseFloat(e.target.value) || 0)}
+                                  className="w-20 px-2 py-1 border border-gray-300 rounded text-center"
+                                  title={`Original price: ₹${item.originalPrice}`}
+                                />
+                                {item.unitPrice !== item.originalPrice && (
+                                  <button
+                                    onClick={() => updateItemPrice(item.medicineId, item.originalPrice)}
+                                    className="text-xs text-blue-600 hover:text-blue-800 px-1 py-1 rounded"
+                                    title="Reset to original price"
+                                  >
+                                    ↺
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             
                             <div className="flex items-center gap-2">
@@ -536,6 +582,33 @@ export default function SalesManagement({ userRole }: { userRole: 'admin' | 'sta
                             </button>
                           </div>
                         </div>
+                        
+                        {/* Quick Price Actions */}
+                        {item.unitPrice === item.originalPrice && (
+                          <div className="mt-3 pt-3 border-t border-gray-100">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-gray-500">Quick actions:</span>
+                              <button
+                                onClick={() => updateItemPrice(item.medicineId, item.originalPrice * 0.95)}
+                                className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded"
+                              >
+                                5% off
+                              </button>
+                              <button
+                                onClick={() => updateItemPrice(item.medicineId, item.originalPrice * 0.9)}
+                                className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded"
+                              >
+                                10% off
+                              </button>
+                              <button
+                                onClick={() => updateItemPrice(item.medicineId, item.originalPrice * 0.85)}
+                                className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded"
+                              >
+                                15% off
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                     
